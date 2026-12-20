@@ -75,7 +75,7 @@ def registros_da_planilha(linhas):
     cab = [str(h).strip() for h in linhas[0]]
     pos = {h: i for i, h in enumerate(cab)}
     out = []
-    for row in linhas[1:]:
+    for n, row in enumerate(linhas[1:], start=2):  # linha 1 é o cabeçalho
         if not row or not str(row[0]).strip():
             continue
 
@@ -95,6 +95,7 @@ def registros_da_planilha(linhas):
                 d[chave] = int(n) if n is not None else None
             else:
                 d[chave] = str(v).strip()
+        d["_linha"] = n
         out.append(d)
     return out
 
@@ -252,6 +253,75 @@ def form_cadastro(modo_planilha):
             st.error(f"Não consegui gravar na planilha: {e}")
 
 
+# ---------------------------------------------------------------- manutenção de saldos
+COL_VALOR_ATUAL, COL_SALDO, COL_ADITIVOS = "K", "L", "M"  # colunas da planilha (Valor Atual, Saldo, Valor Aditv)
+
+
+def grava_saldos(alteracoes):
+    """alteracoes: lista de dicts com _linha, valor_atual, saldo, aditivos."""
+    ws = abre_planilha()
+    dados = [{
+        "range": f"{COL_VALOR_ATUAL}{a['_linha']}:{COL_ADITIVOS}{a['_linha']}",
+        "values": [[a["valor_atual"], a["saldo"], a["aditivos"]]],
+    } for a in alteracoes]
+    ws.batch_update(dados, value_input_option="USER_ENTERED")
+
+
+def aba_saldos(base, modo_planilha):
+    import pandas as pd
+
+    st.subheader("Manutenção de saldos")
+    st.caption("Edite Valor atual, Saldo e Valor aditivo. Ao salvar, só as linhas alteradas são gravadas na planilha.")
+    if not modo_planilha:
+        st.warning("Edição desabilitada: sem credenciais da planilha.")
+        return
+    if not base:
+        st.info("A planilha não tem contratos.")
+        return
+
+    colunas = ["_linha", "nr", "fornecedor", "servico", "responsavel", "valor_atual", "saldo", "aditivos"]
+    df = pd.DataFrame([{c: r.get(c) for c in colunas} for r in base])
+    df = df.rename(columns={"_linha": "Linha", "nr": "Nº contrato", "fornecedor": "Fornecedor",
+                            "servico": "Tipo de serviço", "responsavel": "Responsável",
+                            "valor_atual": "Valor atual", "saldo": "Saldo", "aditivos": "Valor aditivo"})
+    editado = st.data_editor(
+        df,
+        key="editor_saldos",
+        hide_index=True,
+        use_container_width=True,
+        disabled=["Linha", "Nº contrato", "Fornecedor", "Tipo de serviço", "Responsável"],
+        column_config={
+            "Valor atual": st.column_config.NumberColumn(format="R$ %.2f", min_value=0.0, step=0.01),
+            "Saldo": st.column_config.NumberColumn(format="R$ %.2f", min_value=0.0, step=0.01),
+            "Valor aditivo": st.column_config.NumberColumn(format="R$ %.2f", step=0.01),
+        },
+    )
+
+    def num(v):
+        return 0.0 if pd.isna(v) else float(v)
+
+    mudancas, erros = [], []
+    for (_, orig), (_, novo) in zip(df.iterrows(), editado.iterrows()):
+        campos = [("Valor atual", "valor_atual"), ("Saldo", "saldo"), ("Valor aditivo", "aditivos")]
+        if any(num(orig[c]) != num(novo[c]) for c, _ in campos):
+            va, sd = num(novo["Valor atual"]), num(novo["Saldo"])
+            if sd > va + 0.005:
+                erros.append(f"Contrato {novo['Nº contrato']}: saldo maior que o valor atual.")
+            mudancas.append({"_linha": int(novo["Linha"]), "valor_atual": va, "saldo": sd,
+                             "aditivos": num(novo["Valor aditivo"]), "nr": novo["Nº contrato"]})
+
+    st.write(f"{len(mudancas)} linha(s) alterada(s).")
+    for e in erros:
+        st.error(e)
+    if st.button("Salvar alterações na planilha", type="primary", disabled=not mudancas or bool(erros)):
+        try:
+            grava_saldos(mudancas)
+            st.cache_data.clear()
+            st.success(f"{len(mudancas)} linha(s) gravada(s) na planilha. Atualize a página para ver o painel.")
+        except Exception as e:  # noqa: BLE001
+            st.error(f"Não consegui gravar na planilha: {e}")
+
+
 # ---------------------------------------------------------------- página
 modo_planilha = tem_credenciais()
 
@@ -267,11 +337,14 @@ except Exception as e:  # noqa: BLE001
     st.error(f"Não consegui ler a planilha: {e}")
     st.stop()
 
-aba_painel, aba_cadastro = st.tabs(["Painel", "Cadastrar contrato"])
+aba_painel, aba_saldos_tab, aba_cadastro = st.tabs(["Painel", "Manutenção de saldos", "Cadastrar contrato"])
 
 with aba_painel:
     payload = monta_payload(base, date.today())
     components.html(html_painel(payload), height=1900, scrolling=True)
+
+with aba_saldos_tab:
+    aba_saldos(base, modo_planilha)
 
 with aba_cadastro:
     form_cadastro(modo_planilha)
