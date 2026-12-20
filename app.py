@@ -28,9 +28,32 @@ st.set_page_config(page_title="Painel de Controle de Contratos", layout="wide")
 # Assinatura fixa no canto inferior esquerdo (regra do projeto). Sem forçar tema: segue o do sistema.
 st.markdown(
     """<style>
-    .assinatura {position: fixed; left: 12px; bottom: 6px; font-size: 12px; opacity: .7; z-index: 999;}
-    </style>
-    <div class="assinatura">Created by SS.</div>""",
+    :root{--accent:#1f4e8c;--accent-soft:#e6eef9;--card:#ffffff;--line:#e2e6ec;--muted:#66707f;--bad:#c0392b;--warn:#b7791f;--ok:#2e7d4f;}
+    @media (prefers-color-scheme: dark){
+      :root{--accent:#7fb0ea;--accent-soft:#213249;--card:#1d222d;--line:#2c3341;--muted:#97a0b1;--bad:#ef7b6e;--warn:#e6b35a;--ok:#5fc08a;}
+    }
+    .sgc-titulo h1{font-size:22px;margin:0;padding-top:0.5rem}
+    .sgc-sub{color:var(--muted);font-size:12px;margin-top:2px}
+    .sgc-tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;background:var(--accent-soft);color:var(--accent);margin-left:8px;vertical-align:middle}
+    /* abas no estilo do protótipo: texto discreto, sublinhado no ativo */
+    button[data-baseweb="tab"]{color:var(--muted);font-weight:400}
+    button[data-baseweb="tab"][aria-selected="true"]{color:var(--accent);font-weight:600}
+    div[data-baseweb="tab-highlight"]{background-color:var(--accent)!important}
+    div[data-baseweb="tab-border"]{background-color:var(--line)!important}
+    /* KPIs como cartões */
+    div[data-testid="stMetric"]{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+    div[data-testid="stMetric"] label{color:var(--muted);font-size:12px}
+    /* cartões de conteúdo (st.container(border=True)) */
+    div[data-testid="stVerticalBlockBorderWrapper"]{border-radius:10px}
+    /* Created by SS. fixo no canto inferior esquerdo */
+.assinatura {position: fixed; left: 12px; bottom: 6px; font-size: 12px; opacity: .7; z-index: 999;}
+</style>
+<div class="assinatura">Created by SS.</div>""",
+    unsafe_allow_html=True,
+)
+st.markdown(
+    """<div class="sgc-titulo"><h1>Painel de Controle de Contratos <span class="sgc-tag">SGC</span></h1>
+    <div class="sgc-sub">Contratos de terceiros · fonte: planilha Google Sheets</div></div>""",
     unsafe_allow_html=True,
 )
 
