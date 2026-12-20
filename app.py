@@ -25,6 +25,16 @@ CHAVES = ["nr", "especie", "fornecedor", "cnpj", "regime", "inicio", "fim", "vig
 st.set_page_config(page_title="Painel de Controle de Contratos", layout="wide")
 
 # Assinatura fixa no canto inferior esquerdo (regra do projeto)
+import base64
+
+LOGO_B64 = base64.b64encode((HERE / "assets" / "logo_escuro.png").read_bytes()).decode()
+st.markdown(
+    f"""<div style="background:#0E1512;border-radius:10px;padding:12px 18px;margin:0 0 12px 0;display:flex;align-items:center;gap:14px">
+<img src="data:image/png;base64,{LOGO_B64}" alt="Parente Andrade" style="height:44px">
+<div><div style="color:#E6EDE8;font-size:18px;font-weight:700;line-height:1.1">Painel de Controle de Contratos</div>
+<div style="color:#93A39A;font-size:12px">Gestão de contratos de terceiros · Compras</div></div></div>""",
+    unsafe_allow_html=True,
+)
 st.markdown(
     """<style>
 .assinatura {position: fixed; left: 12px; bottom: 6px; font-size: 12px; opacity: .7; z-index: 999;}
@@ -193,7 +203,7 @@ def monta_payload(regs, hoje):
 def html_painel(payload):
     html = (HERE / "template.html").read_text(encoding="utf-8")
     # Somente leitura no app: os botões de cadastro ficam ocultos (o cadastro é a aba do Streamlit).
-    esconde = "<style>#novo-top,#novo,#copia-novos{display:none!important}</style></head>"
+    esconde = "<style>#novo-top,#novo,#copia-novos{display:none!important} header h1{display:none!important}</style></head>"
     html = html.replace("</head>", esconde, 1)
     html = html.replace('<span class="tag">PROTÓTIPO</span>', "")
     return html.replace("/*__DATA__*/null", json.dumps(payload, ensure_ascii=False))
