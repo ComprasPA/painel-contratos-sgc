@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google" content="notranslate">
+<title>Painel de Controle de Contratos — protótipo SGC</title>
+<meta name="claude:search" content="Protótipo de painel de controle de contratos de terceiros, estilo SGC, com indicadores de valor, saldo e vencimentos, filtros, gaveta de detalhe e aba de qualidade dos dados, em português.">
+<style>
+  :root{
+    --bg:#f4f6f9; --card:#ffffff; --text:#1b2231; --muted:#66707f; --line:#e2e6ec;
+    --accent:#1f4e8c; --accent-soft:#e6eef9;
+    --ok:#2e7d4f; --warn:#b7791f; --bad:#c0392b; --info:#2b6cb0; --gray:#9aa3b2;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#14171f; --card:#1d222d; --text:#e7eaf0; --muted:#97a0b1; --line:#2c3341;
+      --accent:#7fb0ea; --accent-soft:#213249;
+      --ok:#5fc08a; --warn:#e6b35a; --bad:#ef7b6e; --info:#7fb0ea; --gray:#5d6678;
+    }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+  header{padding:18px 24px 0;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between}
+  h1{font-size:20px;margin:0}
+  .sub{color:var(--muted);font-size:12px;margin-top:2px}
+  .tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;background:var(--accent-soft);color:var(--accent);margin-left:8px;vertical-align:middle}
+  nav{display:flex;gap:4px;padding:12px 24px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  nav button{background:none;border:0;padding:8px 12px;color:var(--muted);cursor:pointer;font:inherit;border-bottom:2px solid transparent}
+  nav button.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+  nav .count{font-size:11px;background:var(--line);border-radius:9px;padding:1px 6px;margin-left:4px}
+  main{padding:20px 24px 40px}
+  section{display:none} section.on{display:block}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;cursor:default}
+  .kpi.click{cursor:pointer} .kpi.click:hover{border-color:var(--accent)}
+  .kpi .l{color:var(--muted);font-size:12px}
+  .kpi .v{font-size:22px;font-weight:650;margin-top:4px;font-variant-numeric:tabular-nums}
+  .kpi .s{color:var(--muted);font-size:12px;margin-top:2px}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+  .card h2{font-size:14px;margin:0 0 12px}
+  .card .hint{color:var(--muted);font-size:12px;margin:-8px 0 12px}
+  .bar-row{display:grid;grid-template-columns:minmax(90px,150px) 1fr 92px;gap:10px;align-items:center;margin:7px 0;font-size:13px}
+  .bar-row .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .bar{height:10px;background:var(--line);border-radius:6px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--accent);border-radius:6px}
+  .bar-row .val{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+  .stack{display:flex;height:22px;border-radius:6px;overflow:hidden;margin:6px 0 14px}
+  .stack div{height:100%}
+  .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted)}
+  .legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+  .alert{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);cursor:pointer}
+  .alert:last-child{border-bottom:0}
+  .alert:hover .t{color:var(--accent)}
+  .alert .t{font-weight:500}
+  .alert .d{color:var(--muted);font-size:12px}
+  .pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;white-space:nowrap;font-weight:600}
+  .p-bad{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+  .p-warn{background:color-mix(in srgb,var(--warn) 22%,transparent);color:var(--warn)}
+  .p-info{background:color-mix(in srgb,var(--info) 18%,transparent);color:var(--info)}
+  .p-ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+  .p-gray{background:var(--line);color:var(--muted)}
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;align-items:center}
+  .toolbar input,.toolbar select{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--text)}
+  .toolbar input{min-width:240px}
+  .toolbar .sp{flex:1}
+  .btn{font:inherit;padding:7px 12px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--text);cursor:pointer}
+  .btn:hover{border-color:var(--accent);color:var(--accent)}
+  .tbl-wrap{overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+  th{position:sticky;top:0;background:var(--card);font-size:12px;color:var(--muted);cursor:pointer;user-select:none;font-weight:600}
+  th .ar{opacity:.6}
+  td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+  td.wrap{white-space:normal;min-width:220px;max-width:340px}
+  tbody tr{cursor:pointer} tbody tr:hover{background:var(--accent-soft)}
+  .mini{width:70px;height:6px;background:var(--line);border-radius:4px;overflow:hidden;display:inline-block;vertical-align:middle;margin-right:6px}
+  .mini i{display:block;height:100%;background:var(--accent)}
+  .muted{color:var(--muted)}
+  .drawer-bg{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:9}
+  .drawer-bg.on{display:block}
+  .drawer{position:fixed;top:0;right:0;height:100%;width:min(560px,100%);background:var(--card);border-left:1px solid var(--line);
+    transform:translateX(100%);transition:transform .2s;z-index:10;overflow:auto;padding:20px 22px}
+  .drawer.on{transform:none}
+  .drawer h3{margin:0 0 4px;font-size:16px;line-height:1.3}
+  .drawer .x{float:right;font-size:20px;background:none;border:0;color:var(--muted);cursor:pointer}
+  .fields{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;margin:14px 0}
+  .fields div .k{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.03em}
+  .fields div .v{font-variant-numeric:tabular-nums}
+  .drawer h4{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:18px 0 8px}
+  .note{background:var(--accent-soft);border-radius:8px;padding:10px 12px;font-size:12px;color:var(--text);margin-top:14px}
+  .qual-sum{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+  .qual-sum button{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer;font:inherit;color:var(--text);text-align:left}
+  .qual-sum button.on{border-color:var(--accent)}
+  .qual-sum b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;z-index:19}
+  .modal-bg.on{display:block}
+  .modal{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(680px,calc(100% - 24px));max-height:92vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;z-index:20;display:none}
+  .modal.on{display:block}
+  .mh{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+  .mh h3{margin:0;font-size:16px}
+  .mgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+  .mgrid label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+  .mgrid label.full{grid-column:1/-1}
+  .mgrid input,.mgrid select{font:inherit;font-size:13px;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--text)}
+  .merr{color:var(--bad);font-size:12px;min-height:18px;margin-top:8px}
+  .mf{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+  .btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .btn.danger{background:var(--bad);color:#fff;border-color:var(--bad)}
+  .fb{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+  @media (max-width:640px){ .mgrid{grid-template-columns:1fr} }
+  footer{color:var(--muted);font-size:11px;padding:0 24px 16px}
+  @media (max-width:640px){ .fields{grid-template-columns:1fr} .toolbar input{min-width:0;width:100%} }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Painel de Controle de Contratos <span class="tag">PROTÓTIPO</span></h1>
+    <div class="sub" id="sub"></div>
+  </div>
+  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+    <div class="sub">Referência de vigência: <b id="ref"></b></div>
+    <button class="btn primary" id="novo-top">+ Novo contrato</button>
+  </div>
+</header>
+
+<nav>
+  <button data-tab="visao" class="on">Visão geral</button>
+  <button data-tab="contratos">Contratos <span class="count" id="cnt-c"></span></button>
+  <button data-tab="venc">Vencimentos</button>
+  <button data-tab="qual">Qualidade dos dados <span class="count" id="cnt-q"></span></button>
+</nav>
+
+<main>
+  <!-- VISÃO GERAL -->
+  <section id="visao" class="on">
+    <div class="kpis" id="kpis"></div>
+    <div class="grid2">
+      <div class="card">
+        <h2>Situação de vigência</h2>
+        <div class="hint">Por quantidade de contratos e por valor atual. Clique numa faixa para filtrar.</div>
+        <div id="stack-sit"></div>
+        <div id="sit-list"></div>
+      </div>
+      <div class="card">
+        <h2>Alertas prioritários</h2>
+        <div class="hint">Contratos que pedem decisão agora.</div>
+        <div id="alertas"></div>
+      </div>
+      <div class="card">
+        <h2>Valor atual por responsável</h2>
+        <div class="hint">Soma do “Valor Atual”. Entre parênteses, a quantidade de contratos.</div>
+        <div id="bars-resp"></div>
+      </div>
+      <div class="card">
+        <h2>Top 10 tipos de serviço</h2>
+        <div class="hint">Soma do “Valor Atual” por “Tipo de Serviço”.</div>
+        <div id="bars-serv"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CONTRATOS -->
+  <section id="contratos">
+    <div class="toolbar">
+      <input id="q" type="search" placeholder="Buscar por nº, fornecedor, serviço…">
+      <select id="f-resp"><option value="">Todos os responsáveis</option></select>
+      <select id="f-serv"><option value="">Todos os serviços</option></select>
+      <select id="f-sit"><option value="">Toda situação</option></select>
+      <select id="f-reg"><option value="">Todo regime</option></select>
+      <span class="sp"></span>
+      <span class="muted" id="res-count"></span>
+      <button class="btn" id="clear">Limpar filtros</button>
+      <button class="btn" id="csv">Copiar tabela</button>
+      <button class="btn" id="copia-novos">Copiar novos (JSON)</button>
+      <button class="btn primary" id="novo">+ Novo contrato</button>
+      <span class="muted" id="copy-msg"></span>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr id="thead"></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- VENCIMENTOS -->
+  <section id="venc">
+    <div class="grid2">
+      <div class="card">
+        <h2>Vencimentos por mês (data final)</h2>
+        <div class="hint">Quantidade de contratos e valor atual que terminam em cada mês.</div>
+        <div id="bars-mes"></div>
+      </div>
+      <div class="card">
+        <h2>Vencidos e vencendo em até 90 dias</h2>
+        <div class="hint">Ordenado pela data final. Clique para abrir o contrato.</div>
+        <div id="lista-venc"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- QUALIDADE -->
+  <section id="qual">
+    <div class="hint" style="color:var(--muted);margin-bottom:10px">Pontos da planilha que precisam de correção ou confirmação antes de virar sistema. Clique num tipo para filtrar.</div>
+    <div class="qual-sum" id="qual-sum"></div>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Tipo</th><th>Nº contrato</th><th>Fornecedor</th><th>Detalhe</th></tr></thead>
+        <tbody id="qual-body"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer>Protótipo para análise. Dados lidos da planilha de gestão de contratos (aba “Contratos Vigentes”), sem alteração. Saldo e consumo usados como vêm da planilha.</footer>
+
+<div class="modal-bg" id="mbg"></div>
+<form class="modal" id="mform" autocomplete="off">
+  <div class="mh"><h3 id="mtitle">Novo contrato</h3><button type="button" class="x" id="mx" aria-label="Fechar">×</button></div>
+  <div class="mgrid">
+    <label>Nº do contrato *<input id="m-nr" required></label>
+    <label>Espécie<input id="m-especie" value="Compra"></label>
+    <label class="full">Fornecedor *<input id="m-fornecedor" required></label>
+    <label>CNPJ / CPF<input id="m-cnpj"></label>
+    <label>Regime tributário<select id="m-regime"><option value="">(em branco)</option><option>SIMPLES NACIONAL</option><option>LUCRO PRESUMIDO</option><option>LUCRO REAL</option><option>NÃO optante pelo Simples Nacional</option><option>CPF</option></select></label>
+    <label>Tipo de serviço *<input id="m-servico" required></label>
+    <label>Responsável *<input id="m-responsavel" list="dl-resp" required></label>
+    <datalist id="dl-resp"></datalist>
+    <label>Data de início *<input type="date" id="m-inicio" required></label>
+    <label>Data final *<input type="date" id="m-fim" required></label>
+    <label>Valor inicial *<input type="number" step="0.01" min="0" id="m-vl_inicial" required></label>
+    <label>Valor atual *<input type="number" step="0.01" min="0" id="m-valor_atual" required></label>
+    <label>Saldo *<input type="number" step="0.01" min="0" id="m-saldo" required></label>
+    <label>Valor aditivo (vazio = atual − inicial)<input type="number" step="0.01" id="m-aditivos"></label>
+    <label>Revisão<input id="m-revisao"></label>
+    <label>Data da revisão<input type="date" id="m-data_revisao"></label>
+  </div>
+  <div class="merr" id="merr"></div>
+  <div class="mf"><button type="button" class="btn" id="mcancel">Cancelar</button><button type="submit" class="btn primary">Salvar contrato</button></div>
+</form>
+
+<div class="drawer-bg" id="bg"></div>
+<aside class="drawer" id="drawer" aria-hidden="true"></aside>
+
+<script>
+const DATA = /*__DATA__*/null;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const brl = v => (v == null ? '—' : v.toLocaleString('pt-BR', {style:'currency', currency:'BRL'}));
+const mi  = v => 'R$ ' + (v / 1e6).toLocaleString('pt-BR', {minimumFractionDigits:1, maximumFractionDigits:1}) + ' mi';
+const pct = v => (v * 100).toLocaleString('pt-BR', {maximumFractionDigits:1}) + '%';
+const dBR = s => s ? s.split('-').reverse().join('/') : '—';
+const HOJE = new Date(DATA.hoje + 'T00:00:00');
+const dt  = s => new Date(s + 'T00:00:00');
+const diasAte = s => Math.round((dt(s) - HOJE) / 86400000);
+const MESES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+
+const SIT = [
+  {k:'Vencido',          cls:'p-bad',  cor:'var(--bad)'},
+  {k:'Vence em 30 dias', cls:'p-warn', cor:'var(--warn)'},
+  {k:'Vence em 90 dias', cls:'p-info', cor:'var(--info)'},
+  {k:'Vigente',          cls:'p-ok',   cor:'var(--ok)'},
+  {k:'Sem data',         cls:'p-gray', cor:'var(--gray)'},
+];
+const sitInfo = k => SIT.find(s => s.k === k) || SIT[4];
+
+// Contratos cadastrados pelo botão "Novo contrato" ficam no navegador (localStorage).
+// Em produção isso vira banco de dados; aqui é protótipo.
+const KEY = 'painel-contratos-manuais';
+let MANUAL = [];
+try { MANUAL = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { MANUAL = []; }
+function salvaManual(){ try { localStorage.setItem(KEY, JSON.stringify(MANUAL)); } catch (e) {} }
+
+// Enriquecimento dos contratos (base da planilha + cadastrados aqui)
+let C = [];
+function enriquece(){
+  const todos = [...DATA.contratos.map(c=>({...c, origem:'planilha'})), ...MANUAL.map(c=>({...c, origem:'manual'}))];
+  C = todos.map((c, i) => {
+    const dias = c.fim ? diasAte(c.fim) : null;
+    const sit = dias == null ? 'Sem data' : dias < 0 ? 'Vencido' : dias <= 30 ? 'Vence em 30 dias' : dias <= 90 ? 'Vence em 90 dias' : 'Vigente';
+    const exec = c.valor_atual > 0 ? Math.max(0, Math.min(1, (c.valor_atual - c.saldo) / c.valor_atual)) : 0;
+    let prog = 0;
+    if (c.inicio && c.fim) {
+      const tot = dt(c.fim) - dt(c.inicio);
+      prog = tot > 0 ? Math.max(0, Math.min(1, (HOJE - dt(c.inicio)) / tot)) : 1;
+    }
+    return {...c, idx:i, dias, sit, exec, prog, valor_atual: c.valor_atual || 0, saldo: c.saldo || 0};
+  });
+}
+
+// Cabeçalho e textos fixos
+$('#sub').textContent = DATA.fonte;
+$('#ref').textContent = dBR(DATA.hoje);
+$('#cnt-q').textContent = DATA.qualidade.length;
+
+// ---------- KPIs ----------
+function kpis(){
+  const tot = C.reduce((a,c)=>a+c.valor_atual,0);
+  const sal = C.reduce((a,c)=>a+c.saldo,0);
+  const venc = C.filter(c=>c.sit==='Vencido');
+  const p30 = C.filter(c=>c.sit==='Vence em 30 dias');
+  const p90 = C.filter(c=>c.sit==='Vence em 90 dias');
+  const ex = tot ? 1 - sal/tot : 0;
+  const k = [
+    {l:'Contratos', v:C.length, s:'na planilha', go:null},
+    {l:'Valor atual total', v:mi(tot), s:brl(tot), go:null},
+    {l:'Saldo a executar', v:mi(sal), s:'consumo médio ' + pct(ex), go:null},
+    {l:'Vencidos', v:venc.length, s:mi(venc.reduce((a,c)=>a+c.valor_atual,0)) + ' em valor atual', go:'Vencido', cls:'bad'},
+    {l:'Vencem em 30 dias', v:p30.length, s:mi(p30.reduce((a,c)=>a+c.valor_atual,0)), go:'Vence em 30 dias', cls:'warn'},
+    {l:'Vencem em 31–90 dias', v:p90.length, s:mi(p90.reduce((a,c)=>a+c.valor_atual,0)), go:'Vence em 90 dias', cls:'info'},
+  ];
+  $('#kpis').innerHTML = k.map(x => `<div class="kpi ${x.go?'click':''}" ${x.go?`data-sit="${esc(x.go)}"`:''}>
+      <div class="l">${esc(x.l)}</div><div class="v" style="${x.cls?`color:var(--${x.cls})`:''}">${esc(x.v)}</div><div class="s">${esc(x.s)}</div></div>`).join('');
+  $('#cnt-c').textContent = C.length;
+}
+
+// ---------- Situação ----------
+function situacao(){
+  const n = C.length, tot = C.reduce((a,c)=>a+c.valor_atual,0) || 1;
+  const rows = SIT.map(s => {
+    const xs = C.filter(c=>c.sit===s.k);
+    return {...s, n:xs.length, v:xs.reduce((a,c)=>a+c.valor_atual,0)};
+  }).filter(r=>r.n>0);
+  $('#stack-sit').innerHTML = `<div class="stack">${rows.map(r=>`<div data-sit="${esc(r.k)}" title="${esc(r.k)}: ${r.n} contratos" style="width:${(r.v/tot*100).toFixed(2)}%;background:${r.cor};cursor:pointer"></div>`).join('')}</div>`;
+  $('#sit-list').innerHTML = rows.map(r=>`<div class="bar-row" data-sit="${esc(r.k)}" style="cursor:pointer">
+      <span class="lbl"><span class="pill ${r.cls}">${esc(r.k)}</span></span>
+      <span class="muted">${r.n} contratos</span>
+      <span class="val">${mi(r.v)}</span></div>`).join('');
+}
+
+// ---------- Alertas ----------
+function alertas(){
+  const itens = [];
+  C.filter(c=>c.sit==='Vencido').sort((a,b)=>a.dias-b.dias).forEach(c=>itens.push({cls:'p-bad', t:'Vencido', nome:c.fornecedor, d:`${c.nr} · fim ${dBR(c.fim)} · saldo ${brl(c.saldo)}`, idx:c.idx}));
+  C.filter(c=>c.sit==='Vence em 30 dias').sort((a,b)=>a.dias-b.dias).forEach(c=>itens.push({cls:'p-warn', t:`${c.dias} dias`, nome:c.fornecedor, d:`${c.nr} · fim ${dBR(c.fim)} · saldo ${brl(c.saldo)}`, idx:c.idx}));
+  C.filter(c=>c.exec>=0.9 && c.sit!=='Vencido').sort((a,b)=>b.exec-a.exec).slice(0,8).forEach(c=>itens.push({cls:'p-info', t:`${pct(c.exec)} executado`, nome:c.fornecedor, d:`${c.nr} · saldo ${brl(c.saldo)} de ${brl(c.valor_atual)}`, idx:c.idx}));
+  $('#alertas').innerHTML = itens.length ? itens.map(x=>`<div class="alert" data-idx="${x.idx}">
+      <div><div class="t">${esc(x.nome)}</div><div class="d">${esc(x.d)}</div></div>
+      <div><span class="pill ${x.cls}">${esc(x.t)}</span></div></div>`).join('') : '<div class="muted">Nada pendente.</div>';
+}
+
+// ---------- Barras ----------
+function barras(el, grupos, fmtVal){
+  const max = Math.max(...grupos.map(g=>g.v), 1);
+  el.innerHTML = grupos.map(g=>`<div class="bar-row">
+      <span class="lbl" title="${esc(g.k)}">${esc(g.k)} <span class="muted">(${g.n})</span></span>
+      <span class="bar"><i style="width:${(g.v/max*100).toFixed(1)}%"></i></span>
+      <span class="val">${fmtVal(g.v)}</span></div>`).join('');
+}
+function agrupa(campo){
+  const m = {};
+  C.forEach(c=>{ const k = c[campo] || '(vazio)'; (m[k] ||= {k, n:0, v:0}); m[k].n++; m[k].v += c.valor_atual; });
+  return Object.values(m).sort((a,b)=>b.v-a.v);
+}
+function graficos(){
+  barras($('#bars-resp'), agrupa('responsavel'), mi);
+  barras($('#bars-serv'), agrupa('servico').slice(0,10), mi);
+}
+
+// ---------- Filtros + tabela ----------
+const COLS = [
+  {k:'nr', t:'Nº contrato'}, {k:'fornecedor', t:'Fornecedor', wrap:true}, {k:'servico', t:'Tipo de serviço'},
+  {k:'responsavel', t:'Responsável'}, {k:'fim', t:'Fim'}, {k:'dias', t:'Dias p/ fim', n:true},
+  {k:'sit', t:'Situação'}, {k:'valor_atual', t:'Valor atual', n:true}, {k:'saldo', t:'Saldo', n:true},
+  {k:'exec', t:'% executado', n:true}, {k:'regime', t:'Regime'}
+];
+const st = {q:'', resp:'', serv:'', sit:'', reg:'', sort:'fim', dir:1};
+
+function preencheFiltros(){
+  ['#f-resp','#f-serv','#f-sit','#f-reg'].forEach(id=>{ const s = $(id); s.innerHTML = s.options[0].outerHTML; });
+  const uniq = f => [...new Set(C.map(f).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  const opt = (sel, arr) => { sel.insertAdjacentHTML('beforeend', arr.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('')); };
+  opt($('#f-resp'), uniq(c=>c.responsavel));
+  opt($('#f-serv'), uniq(c=>c.servico));
+  opt($('#f-sit'), SIT.map(s=>s.k).filter(k=>C.some(c=>c.sit===k)));
+  opt($('#f-reg'), uniq(c=>c.regime || '(em branco)'));
+  $('#dl-resp').innerHTML = uniq(c=>c.responsavel).map(v=>`<option value="${esc(v)}">`).join('');
+  $('#thead').innerHTML = COLS.map(c=>`<th data-k="${c.k}" class="${c.n?'n':''}">${esc(c.t)} <span class="ar"></span></th>`).join('');
+}
+
+function filtrados(){
+  const q = st.q.trim().toLowerCase();
+  let xs = C.filter(c=>{
+    if (st.resp && c.responsavel !== st.resp) return false;
+    if (st.serv && c.servico !== st.serv) return false;
+    if (st.sit && c.sit !== st.sit) return false;
+    if (st.reg && (c.regime || '(em branco)') !== st.reg) return false;
+    if (q && !`${c.nr} ${c.fornecedor} ${c.servico} ${c.responsavel} ${c.cnpj}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  xs.sort((a,b)=>{
+    const x = a[st.sort], y = b[st.sort];
+    if (x == null) return 1; if (y == null) return -1;
+    return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y),'pt-BR')) * st.dir;
+  });
+  return xs;
+}
+
+function tabela(){
+  const xs = filtrados();
+  $('#res-count').textContent = `${xs.length} de ${C.length} contratos · ${mi(xs.reduce((a,c)=>a+c.valor_atual,0))}`;
+  $('#cnt-c').textContent = xs.length;
+  document.querySelectorAll('#thead th').forEach(th=>{
+    th.querySelector('.ar').textContent = th.dataset.k === st.sort ? (st.dir > 0 ? '▲' : '▼') : '';
+  });
+  $('#tbody').innerHTML = xs.map(c=>`<tr data-idx="${c.idx}">
+      <td>${esc(c.nr)}</td>
+      <td class="wrap">${esc(c.fornecedor)}${c.origem==='manual' ? ' <span class="pill p-info">Novo</span>' : ''}</td>
+      <td>${esc(c.servico)}</td>
+      <td>${esc(c.responsavel)}</td>
+      <td>${dBR(c.fim)}</td>
+      <td class="n">${c.dias ?? '—'}</td>
+      <td><span class="pill ${sitInfo(c.sit).cls}">${esc(c.sit)}</span></td>
+      <td class="n">${brl(c.valor_atual)}</td>
+      <td class="n">${brl(c.saldo)}</td>
+      <td class="n"><span class="mini"><i style="width:${(c.exec*100).toFixed(0)}%"></i></span>${pct(c.exec)}</td>
+      <td>${esc(c.regime || '—')}</td></tr>`).join('') || `<tr><td colspan="11" class="muted">Nenhum contrato com esses filtros.</td></tr>`;
+}
+
+// Copia a tabela filtrada (TSV, cola direto no Excel). Downloads não funcionam no visualizador do artifact.
+async function copiaTabela(){
+  const xs = filtrados();
+  const cab = ['Nº contrato','Fornecedor','CNPJ/CPF','Regime','Tipo de serviço','Responsável','Início','Fim','Dias p/ fim','Situação','Valor inicial','Valor atual','Saldo','% executado'];
+  const linhas = xs.map(c=>[c.nr,c.fornecedor,c.cnpj,c.regime,c.servico,c.responsavel,c.inicio,c.fim,c.dias,c.sit,c.vl_inicial,c.valor_atual,c.saldo,(c.exec*100).toFixed(1)]);
+  const txt = [cab, ...linhas].map(l=>l.map(v=>String(v ?? '').replace(/[\t\r\n]+/g,' ')).join('\t')).join('\n');
+  let msg = `${xs.length} linhas copiadas`;
+  try { await navigator.clipboard.writeText(txt); }
+  catch (e) { msg = 'Não foi possível copiar aqui'; }
+  $('#copy-msg').textContent = msg;
+  setTimeout(()=>{ $('#copy-msg').textContent = ''; }, 3000);
+}
+
+// ---------- Vencimentos ----------
+function vencimentos(){
+  const meses = {};
+  C.filter(c=>c.fim && c.dias >= 0).forEach(c=>{
+    const k = c.fim.slice(0,7);
+    (meses[k] ||= {k, n:0, v:0}); meses[k].n++; meses[k].v += c.valor_atual;
+  });
+  const lista = Object.values(meses).sort((a,b)=>a.k.localeCompare(b.k)).slice(0,18);
+  const rot = k => { const [y,m] = k.split('-'); return `${MESES[+m-1]}/${y}`; };
+  const max = Math.max(...lista.map(g=>g.v), 1);
+  $('#bars-mes').innerHTML = lista.map(g=>`<div class="bar-row">
+      <span class="lbl">${rot(g.k)} <span class="muted">(${g.n})</span></span>
+      <span class="bar"><i style="width:${(g.v/max*100).toFixed(1)}%"></i></span>
+      <span class="val">${mi(g.v)}</span></div>`).join('');
+  const cr = C.filter(c=>c.fim && c.dias <= 90).sort((a,b)=>a.dias-b.dias);
+  $('#lista-venc').innerHTML = cr.length ? cr.map(c=>`<div class="alert" data-idx="${c.idx}">
+      <div><div class="t">${esc(c.fornecedor)}</div><div class="d">${esc(c.nr)} · ${esc(c.responsavel)} · saldo ${brl(c.saldo)}</div></div>
+      <div style="text-align:right"><span class="pill ${sitInfo(c.sit).cls}">${c.dias < 0 ? 'vencido há '+(-c.dias)+' d' : c.dias+' dias'}</span><div class="d">${dBR(c.fim)}</div></div></div>`).join('') : '<div class="muted">Nenhum contrato nesse prazo.</div>';
+}
+
+// ---------- Qualidade ----------
+let qFiltro = '';
+function qualidade(){
+  const tipos = {};
+  DATA.qualidade.forEach(q=>tipos[q.tipo]=(tipos[q.tipo]||0)+1);
+  $('#qual-sum').innerHTML = `<button data-qt="" class="${qFiltro===''?'on':''}"><b>${DATA.qualidade.length}</b>todos</button>` +
+    Object.entries(tipos).sort((a,b)=>b[1]-a[1]).map(([t,n])=>`<button data-qt="${esc(t)}" class="${qFiltro===t?'on':''}"><b>${n}</b>${esc(t)}</button>`).join('');
+  const xs = DATA.qualidade.filter(q=>!qFiltro || q.tipo===qFiltro);
+  $('#qual-body').innerHTML = xs.map(q=>`<tr><td><span class="pill p-warn">${esc(q.tipo)}</span></td><td>${esc(q.nr)}</td><td class="wrap">${esc(q.fornecedor)}</td><td class="wrap">${esc(q.detalhe)}</td></tr>`).join('');
+  $('#cnt-q').textContent = DATA.qualidade.length;
+}
+
+// ---------- Detalhe (gaveta) ----------
+function abre(idx){
+  const c = C[idx]; if (!c) return;
+  const si = sitInfo(c.sit);
+  const apont = DATA.qualidade.filter(q => q.nr === c.nr && q.fornecedor === c.fornecedor);
+  $('#drawer').innerHTML = `<button class="x" id="fecha" aria-label="Fechar">×</button>
+    <div class="muted" style="font-size:12px">${esc(c.nr)} · ${esc(c.especie || '')}</div>
+    <h3>${esc(c.fornecedor)}</h3>
+    <div style="margin-top:6px"><span class="pill ${si.cls}">${esc(c.sit)}</span>
+      ${c.dias!=null ? `<span class="muted" style="font-size:12px;margin-left:8px">${c.dias<0?'vencido há '+(-c.dias)+' dias':c.dias+' dias para o fim'}</span>`:''}</div>
+    <div class="fields">
+      <div><div class="k">CNPJ / CPF</div><div class="v">${esc(c.cnpj || '—')}</div></div>
+      <div><div class="k">Regime tributário</div><div class="v">${esc(c.regime || '—')}</div></div>
+      <div><div class="k">Tipo de serviço</div><div class="v">${esc(c.servico)}</div></div>
+      <div><div class="k">Responsável</div><div class="v">${esc(c.responsavel)}</div></div>
+      <div><div class="k">Início</div><div class="v">${dBR(c.inicio)}</div></div>
+      <div><div class="k">Final</div><div class="v">${dBR(c.fim)}</div></div>
+      <div><div class="k">Vigência (meses)</div><div class="v">${esc(c.vigencia_meses ?? '—')}</div></div>
+      <div><div class="k">Revisão</div><div class="v">${esc(c.revisao ?? '—')} ${c.data_revisao?'· '+dBR(c.data_revisao):''}</div></div>
+    </div>
+    <h4>Vigência</h4>
+    <div class="bar"><i style="display:block;height:100%;width:${(c.prog*100).toFixed(0)}%;background:var(--accent)"></i></div>
+    <div class="muted" style="font-size:12px;margin-top:4px">${(c.prog*100).toFixed(0)}% do prazo decorrido</div>
+    <h4>Valores</h4>
+    <div class="fields">
+      <div><div class="k">Valor inicial</div><div class="v">${brl(c.vl_inicial)}</div></div>
+      <div><div class="k">Valor atual</div><div class="v">${brl(c.valor_atual)}</div></div>
+      <div><div class="k">Saldo</div><div class="v">${brl(c.saldo)}</div></div>
+      <div><div class="k">Valor aditivo</div><div class="v">${brl(c.aditivos)}</div></div>
+    </div>
+    <div class="bar"><i style="display:block;height:100%;width:${(c.exec*100).toFixed(0)}%;background:var(--warn)"></i></div>
+    <div class="muted" style="font-size:12px;margin-top:4px">${pct(c.exec)} executado (valor atual − saldo) / valor atual</div>
+    <h4>Apontamentos de qualidade</h4>
+    ${apont.length ? apont.map(q=>`<div style="margin:6px 0"><span class="pill p-warn">${esc(q.tipo)}</span> <span class="muted">${esc(q.detalhe)}</span></div>`).join('') : '<div class="muted">Nenhum.</div>'}
+    ${c.origem === 'manual'
+      ? `<div class="fb"><button class="btn" id="ed">Editar</button><button class="btn" id="del">Excluir</button></div>`
+      : `<div class="muted" style="font-size:12px;margin-top:12px">Contrato da planilha base: somente leitura nesta tela.</div>`}
+    <div class="note">Protótipo: cálculos de vigência e % executado são premissas nossas sobre os campos da planilha. Validar com o financeiro antes de usar como indicador oficial.</div>`;
+  $('#drawer').classList.add('on'); $('#bg').classList.add('on');
+  $('#drawer').setAttribute('aria-hidden','false');
+  $('#fecha').onclick = fecha;
+  if (c.origem === 'manual') {
+    $('#ed').onclick = () => { fecha(); abreForm(c.mid); };
+    let armado = false;
+    $('#del').onclick = e => {
+      if (!armado) { armado = true; e.target.textContent = 'Confirmar exclusão'; e.target.classList.add('danger'); return; }
+      excluiManual(c.mid);
+    };
+  }
+}
+function fecha(){ $('#drawer').classList.remove('on'); $('#bg').classList.remove('on'); $('#drawer').setAttribute('aria-hidden','true'); }
+
+// ---------- Navegação e eventos ----------
+function aba(nome){
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.tab===nome));
+  document.querySelectorAll('main section').forEach(s=>s.classList.toggle('on', s.id===nome));
+  window.scrollTo({top:0});
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick = ()=>aba(b.dataset.tab));
+
+function filtraSit(k){
+  st.sit = k; $('#f-sit').value = k; tabela(); aba('contratos');
+}
+document.addEventListener('click', e=>{
+  const sit = e.target.closest('[data-sit]');
+  if (sit) return filtraSit(sit.dataset.sit);
+  const al = e.target.closest('.alert[data-idx]');
+  if (al) return abre(+al.dataset.idx);
+  const tr = e.target.closest('#tbody tr[data-idx]');
+  if (tr) return abre(+tr.dataset.idx);
+  const qt = e.target.closest('[data-qt]');
+  if (qt) { qFiltro = qt.dataset.qt; qualidade(); }
+  const th = e.target.closest('#thead th[data-k]');
+  if (th) {
+    const k = th.dataset.k;
+    st.dir = st.sort === k ? -st.dir : 1; st.sort = k; tabela();
+  }
+});
+$('#bg').onclick = fecha;
+document.addEventListener('keydown', e=>{ if (e.key === 'Escape') { fecha(); fechaForm(); } });
+
+$('#q').oninput = e=>{ st.q = e.target.value; tabela(); };
+[['#f-resp','resp'],['#f-serv','serv'],['#f-sit','sit'],['#f-reg','reg']].forEach(([id,k])=>{
+  $(id).onchange = e=>{ st[k] = e.target.value; tabela(); };
+});
+$('#clear').onclick = ()=>{ Object.assign(st,{q:'',resp:'',serv:'',sit:'',reg:''}); $('#q').value=''; ['#f-resp','#f-serv','#f-sit','#f-reg'].forEach(i=>$(i).value=''); tabela(); };
+$('#csv').onclick = copiaTabela;
+
+// ---------- Cadastro de contratos ----------
+let editId = null;
+const CAMPOS = ['nr','especie','fornecedor','cnpj','regime','servico','responsavel','inicio','fim','vl_inicial','valor_atual','saldo','aditivos','revisao','data_revisao'];
+function abreForm(mid){
+  editId = mid || null;
+  const c = mid ? MANUAL.find(x=>x.mid===mid) : null;
+  $('#mtitle').textContent = c ? 'Editar contrato' : 'Novo contrato';
+  $('#merr').textContent = '';
+  $('#mform').reset();
+  $('#m-especie').value = 'Compra';
+  if (c) CAMPOS.forEach(k=>{ const el = $('#m-'+k); if (el) el.value = c[k] ?? ''; });
+  $('#mbg').classList.add('on'); $('#mform').classList.add('on');
+  $('#m-nr').focus();
+}
+function fechaForm(){ $('#mbg').classList.remove('on'); $('#mform').classList.remove('on'); }
+const txtV = id => $(id).value.trim();
+const numV = id => { const v = $(id).value; return v === '' ? null : Number(v); };
+function diffMeses(a, b){ return Math.max(0, Math.round((dt(b) - dt(a)) / (86400000 * 30.44))); }
+$('#mform').onsubmit = e => {
+  e.preventDefault();
+  const r = {
+    nr: txtV('#m-nr'), especie: txtV('#m-especie') || 'Compra', fornecedor: txtV('#m-fornecedor'),
+    cnpj: txtV('#m-cnpj'), regime: $('#m-regime').value, servico: txtV('#m-servico'), responsavel: txtV('#m-responsavel'),
+    inicio: $('#m-inicio').value || null, fim: $('#m-fim').value || null,
+    vl_inicial: numV('#m-vl_inicial'), valor_atual: numV('#m-valor_atual'), saldo: numV('#m-saldo'),
+    aditivos: numV('#m-aditivos'), revisao: txtV('#m-revisao') || null, data_revisao: $('#m-data_revisao').value || null,
+  };
+  let erro = '';
+  if (!r.nr || !r.fornecedor || !r.servico || !r.responsavel) erro = 'Preencha os campos obrigatórios (*).';
+  else if (!r.inicio || !r.fim) erro = 'Informe as datas de início e final.';
+  else if (r.fim < r.inicio) erro = 'A data final é anterior à data de início.';
+  else if ([r.vl_inicial, r.valor_atual, r.saldo].some(v => v == null || isNaN(v) || v < 0)) erro = 'Valores devem ser números não negativos.';
+  else if (r.saldo > r.valor_atual) erro = 'O saldo não pode ser maior que o valor atual.';
+  if (erro) { $('#merr').textContent = erro; return; }
+  r.vigencia_meses = diffMeses(r.inicio, r.fim);
+  if (r.aditivos == null) r.aditivos = r.valor_atual - r.vl_inicial;
+  if (editId) Object.assign(MANUAL.find(x=>x.mid===editId), r);
+  else MANUAL.push({...r, mid: 'm' + Date.now().toString(36)});
+  salvaManual(); editId = null; fechaForm(); recalcula(); aba('contratos');
+};
+function excluiManual(mid){
+  MANUAL = MANUAL.filter(x=>x.mid!==mid);
+  salvaManual(); fecha(); recalcula();
+}
+async function copiaNovos(){
+  const txt = JSON.stringify(MANUAL, null, 2);
+  let msg = `${MANUAL.length} contrato(s) novo(s) copiado(s) em JSON`;
+  try { await navigator.clipboard.writeText(txt); } catch (e) { msg = 'Não foi possível copiar aqui'; }
+  $('#copy-msg').textContent = msg;
+  setTimeout(()=>{ $('#copy-msg').textContent = ''; }, 3000);
+}
+['#novo-top','#novo'].forEach(id => $(id).onclick = () => abreForm());
+$('#copia-novos').onclick = copiaNovos;
+$('#mx').onclick = fechaForm; $('#mcancel').onclick = fechaForm; $('#mbg').onclick = fechaForm;
+
+// ---------- Início e recálculo ----------
+function recalcula(){
+  enriquece(); kpis(); situacao(); alertas(); graficos();
+  preencheFiltros(); tabela(); vencimentos();
+}
+recalcula(); qualidade();
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
