@@ -149,16 +149,6 @@
         <div class="hint">Contratos que pedem decisão agora.</div>
         <div id="alertas"></div>
       </div>
-      <div class="card">
-        <h2>Valor atual por responsável</h2>
-        <div class="hint">Soma do “Valor Atual”. Entre parênteses, a quantidade de contratos.</div>
-        <div id="bars-resp"></div>
-      </div>
-      <div class="card">
-        <h2>Top 10 tipos de serviço</h2>
-        <div class="hint">Soma do “Valor Atual” por “Tipo de Serviço”.</div>
-        <div id="bars-serv"></div>
-      </div>
     </div>
   </section>
 
@@ -357,8 +347,6 @@ function agrupa(campo){
   return Object.values(m).sort((a,b)=>b.v-a.v);
 }
 function graficos(){
-  barras($('#bars-resp'), agrupa('responsavel'), mi);
-  barras($('#bars-serv'), agrupa('servico').slice(0,10), mi);
 }
 
 // ---------- Filtros + tabela ----------
