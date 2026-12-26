@@ -109,6 +109,7 @@
   .btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
   .btn.danger{background:var(--bad);color:#fff;border-color:var(--bad)}
   .fb{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+  .grp{margin-top:14px} .grp-h{margin-bottom:4px}
   @media (max-width:640px){ .mgrid{grid-template-columns:1fr} }
   footer{color:var(--muted);font-size:11px;padding:0 24px 16px}
   @media (max-width:640px){ .fields{grid-template-columns:1fr} .toolbar input{min-width:0;width:100%} }
@@ -189,6 +190,18 @@
         <div class="hint">Ordenado pela data final. Clique para abrir o contrato.</div>
         <div id="lista-venc"></div>
       </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Renovação: decisão por responsável</h2>
+      <div class="hint">Contratos com decisão de renovação dentro da antecedência escolhida, inclusive vencidos. Agrupado pelo responsável.</div>
+      <div class="toolbar" style="margin-bottom:6px">
+        <label class="muted" for="antec">Antecedência</label>
+        <select id="antec"><option value="30">30 dias</option><option value="60">60 dias</option><option value="90" selected>90 dias</option><option value="120">120 dias</option></select>
+        <span class="sp"></span>
+        <button class="btn" id="copia-renov">Copiar lista por responsável</button>
+        <span class="muted" id="renov-msg"></span>
+      </div>
+      <div id="renov"></div>
     </div>
   </section>
 
@@ -442,6 +455,28 @@ function vencimentos(){
       <div style="text-align:right"><span class="pill ${sitInfo(c.sit).cls}">${c.dias < 0 ? 'vencido há '+(-c.dias)+' d' : c.dias+' dias'}</span><div class="d">${dBR(c.fim)}</div></div></div>`).join('') : '<div class="muted">Nenhum contrato nesse prazo.</div>';
 }
 
+// ---------- Renovação por responsável ----------
+let antec = 90;
+let renovTxt = '';
+const txtDias = c => c.dias < 0 ? 'vencido há ' + (-c.dias) + ' d' : c.dias + ' dias';
+function renovacoes(){
+  const xs = C.filter(c => c.fim && c.dias <= antec).sort((a,b) => a.dias - b.dias);
+  const g = {};
+  xs.forEach(c => { const k = c.responsavel || '(sem responsável)'; (g[k] ||= {k, n:0, v:0, itens:[]}); g[k].n++; g[k].v += c.valor_atual; g[k].itens.push(c); });
+  const grupos = Object.values(g).sort((a,b) => b.n - a.n || a.k.localeCompare(b.k,'pt-BR'));
+  $('#renov').innerHTML = grupos.length ? grupos.map(x => `<div class="grp">
+      <div class="grp-h"><b>${esc(x.k)}</b> <span class="muted">${x.n} contrato(s) · ${mi(x.v)}</span></div>
+      ${x.itens.map(c => `<div class="alert" data-idx="${c.idx}"><div><div class="t">${esc(c.fornecedor)}</div><div class="d">${esc(c.nr)} · fim ${dBR(c.fim)}</div></div><div><span class="pill ${c.dias < 0 ? 'p-bad' : 'p-warn'}">${txtDias(c)}</span></div></div>`).join('')}
+    </div>`).join('') : '<div class="muted">Nenhum contrato dentro dessa antecedência.</div>';
+  renovTxt = grupos.map(x => `Responsável: ${x.k}\n` + x.itens.map(c => `- ${c.nr} · ${c.fornecedor} · fim ${dBR(c.fim)} · ${txtDias(c)}`).join('\n')).join('\n\n');
+}
+async function copiaRenov(){
+  let msg = 'Lista copiada';
+  try { await navigator.clipboard.writeText(renovTxt); } catch (e) { msg = 'Não foi possível copiar aqui'; }
+  $('#renov-msg').textContent = msg;
+  setTimeout(() => { $('#renov-msg').textContent = ''; }, 3000);
+}
+
 // ---------- Qualidade ----------
 let qFiltro = '';
 function qualidade(){
@@ -600,8 +635,10 @@ $('#mx').onclick = fechaForm; $('#mcancel').onclick = fechaForm; $('#mbg').oncli
 // ---------- Início e recálculo ----------
 function recalcula(){
   enriquece(); kpis(); situacao(); alertas(); graficos();
-  preencheFiltros(); tabela(); vencimentos();
+  preencheFiltros(); tabela(); vencimentos(); renovacoes();
 }
+$('#antec').onchange = e => { antec = +e.target.value; renovacoes(); };
+$('#copia-renov').onclick = copiaRenov;
 recalcula(); qualidade();
 </script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>

@@ -236,57 +236,71 @@ def formata_fone(ddd_tel):
     return ""
 
 
-def bloco_consulta_cnpj():
-    st.markdown("**1. Informe o CNPJ e busque os dados do fornecedor**")
-    c1, c2 = st.columns([3, 1])
-    c1.text_input("CNPJ", key="cnpj_busca", placeholder="00.000.000/0000-00")
-    if c2.button("Buscar na Receita", use_container_width=True):
-        try:
-            d = consulta_cnpj(st.session_state.get("cnpj_busca", ""))
-        except Exception as e:  # noqa: BLE001
-            st.error(f"Não consegui consultar o CNPJ: {e}")
-        else:
-            st.session_state["cnpj_form"] = st.session_state.get("cnpj_busca", "")
-            st.session_state["fornecedor"] = d.get("razao_social") or ""
-            st.session_state["regime"] = "SIMPLES NACIONAL" if d.get("opcao_pelo_simples") else ""
-            fone = formata_fone(d.get("ddd_telefone_1"))
-            st.session_state["consulta_info"] = (
-                f"{d.get('razao_social') or '—'} · {d.get('municipio') or '—'}/{d.get('uf') or '—'} · "
-                f"situação: {d.get('descricao_situacao_cadastral') or '—'}"
-                + (f" · telefone fixo: {fone}" if fone else "")
-            )
-    if st.session_state.get("consulta_info"):
-        st.caption("Dados da Receita: " + st.session_state["consulta_info"])
-    st.markdown("**2. Confira os dados e complete o contrato**")
+CAMPOS_CADASTRO = ["cnpj_form", "fornecedor", "regime", "nr", "especie", "servico", "responsavel",
+                   "inicio", "fim", "vl_ini", "va", "saldo", "aditivos", "revisao", "data_rev", "fase"]
+
+
+def buscar_cnpj_cb():
+    """Disparado ao sair do campo CNPJ: preenche fornecedor e regime pela Receita."""
+    cnpj = st.session_state.get("cnpj_form", "")
+    st.session_state["consulta_info"] = ""
+    st.session_state["consulta_erro"] = ""
+    if len(re.sub(r"\D", "", cnpj or "")) != 14:
+        if cnpj:
+            st.session_state["consulta_erro"] = "CPF não tem consulta na Receita: preencha o fornecedor e o regime."
+        return
+    try:
+        d = consulta_cnpj(cnpj)
+    except Exception as e:  # noqa: BLE001
+        st.session_state["consulta_erro"] = f"Não consegui consultar o CNPJ: {e}"
+        return
+    st.session_state["fornecedor"] = d.get("razao_social") or ""
+    if d.get("opcao_pelo_simples"):
+        st.session_state["regime"] = "SIMPLES NACIONAL"
+    fone = formata_fone(d.get("ddd_telefone_1"))
+    st.session_state["consulta_info"] = (
+        f"{d.get('razao_social') or '—'} · {d.get('municipio') or '—'}/{d.get('uf') or '—'} · "
+        f"situação: {d.get('descricao_situacao_cadastral') or '—'}"
+        + (f" · telefone fixo: {fone}" if fone else "")
+    )
 
 
 def form_cadastro(modo_planilha):
     st.subheader("Cadastrar novo contrato")
     if not modo_planilha:
         st.warning("Cadastro desabilitado: sem credenciais da planilha.")
-    bloco_consulta_cnpj()
-    with st.form("novo_contrato", clear_on_submit=True):
-        a, b = st.columns(2)
-        nr = a.text_input("Nº do contrato *")
-        especie = b.text_input("Espécie", value="Compra")
-        fornecedor = st.text_input("Fornecedor *", key="fornecedor")
-        cnpj = a.text_input("CNPJ / CPF", key="cnpj_form")
-        regime = b.selectbox("Regime tributário", ["", "SIMPLES NACIONAL", "LUCRO PRESUMIDO", "LUCRO REAL",
-                                                   "NÃO optante pelo Simples Nacional", "CPF"], key="regime")
-        servico = a.text_input("Tipo de serviço *")
-        responsavel = b.text_input("Responsável *")
-        inicio = a.date_input("Data de início *", value=date.today(), format="DD/MM/YYYY")
-        fim = b.date_input("Data final *", value=date.today(), format="DD/MM/YYYY")
-        vl_ini = a.number_input("Valor inicial *", min_value=0.0, step=0.01, format="%.2f")
-        va = b.number_input("Valor atual *", min_value=0.0, step=0.01, format="%.2f")
-        saldo = a.number_input("Saldo *", min_value=0.0, step=0.01, format="%.2f")
-        aditivos = b.number_input("Valor aditivo (0 = atual − inicial)", step=0.01, format="%.2f")
-        revisao = a.text_input("Revisão")
-        data_rev = b.date_input("Data da revisão", value=None, format="DD/MM/YYYY")
-        fase = st.selectbox("Fase", FASES, index=0)
-        enviado = st.form_submit_button("Salvar contrato", disabled=not modo_planilha)
+    if st.session_state.pop("msg_cadastro", None):
+        st.success(st.session_state.pop("msg_cadastro_txt", "Contrato gravado na planilha."))
+    if st.session_state.pop("limpar_cadastro", False):
+        for k in CAMPOS_CADASTRO:
+            st.session_state.pop(k, None)
 
-    if enviado:
+    a, b = st.columns(2)
+    cnpj = a.text_input("CNPJ / CPF", key="cnpj_form", on_change=buscar_cnpj_cb,
+                        placeholder="Digite o CNPJ: o fornecedor e o regime são buscados na Receita")
+    if st.session_state.get("consulta_info"):
+        a.caption("Dados da Receita: " + st.session_state["consulta_info"])
+    if st.session_state.get("consulta_erro"):
+        a.warning(st.session_state["consulta_erro"])
+    fornecedor = b.text_input("Fornecedor *", key="fornecedor")
+
+    nr = a.text_input("Nº do contrato *", key="nr")
+    especie = b.text_input("Espécie", value="Compra", key="especie")
+    regime = a.selectbox("Regime tributário", ["", "SIMPLES NACIONAL", "LUCRO PRESUMIDO", "LUCRO REAL",
+                                               "NÃO optante pelo Simples Nacional", "CPF"], key="regime")
+    servico = b.text_input("Tipo de serviço *", key="servico")
+    responsavel = a.text_input("Responsável *", key="responsavel")
+    fase = b.selectbox("Fase", FASES, index=0, key="fase")
+    inicio = a.date_input("Data de início *", value=date.today(), format="DD/MM/YYYY", key="inicio")
+    fim = b.date_input("Data final *", value=date.today(), format="DD/MM/YYYY", key="fim")
+    vl_ini = a.number_input("Valor inicial *", min_value=0.0, step=0.01, format="%.2f", key="vl_ini")
+    va = b.number_input("Valor atual *", min_value=0.0, step=0.01, format="%.2f", key="va")
+    saldo = a.number_input("Saldo *", min_value=0.0, step=0.01, format="%.2f", key="saldo")
+    aditivos = b.number_input("Valor aditivo (0 = atual − inicial)", step=0.01, format="%.2f", key="aditivos")
+    revisao = a.text_input("Revisão", key="revisao")
+    data_rev = b.date_input("Data da revisão", value=None, format="DD/MM/YYYY", key="data_rev")
+
+    if st.button("Salvar contrato", type="primary", disabled=not modo_planilha):
         erro = ""
         if not (nr and fornecedor and servico and responsavel):
             erro = "Preencha os campos obrigatórios (*)."
@@ -300,15 +314,23 @@ def form_cadastro(modo_planilha):
         if aditivos == 0:
             aditivos = va - vl_ini
         meses = max(0, round((fim - inicio).days / 30.44))
+        dig = re.sub(r"\D", "", cnpj or "")
+        if len(dig) == 14:  # mesmo formato da planilha: 00.000.000/0000-00
+            cnpj = f"{dig[:2]}.{dig[2:5]}.{dig[5:8]}/{dig[8:12]}-{dig[12:]}"
         linha = [nr, especie, fornecedor, cnpj, regime, inicio.isoformat(), fim.isoformat(), meses,
                  revisao, vl_ini, va, saldo, aditivos,
                  data_rev.isoformat() if data_rev else "", servico, responsavel, fase]
         try:
             grava_novo(linha)
-            st.cache_data.clear()
-            st.success(f"Contrato {nr} gravado na planilha. Atualize o painel para ver.")
         except Exception as e:  # noqa: BLE001
             st.error(f"Não consegui gravar na planilha: {e}")
+            return
+        st.cache_data.clear()
+        st.session_state["msg_cadastro"] = True
+        st.session_state["msg_cadastro_txt"] = f"Contrato {nr} gravado na planilha."
+        st.session_state["limpar_cadastro"] = True
+        st.session_state.pop("consulta_info", None)
+        st.rerun()
 
 
 # ---------------------------------------------------------------- manutenção de saldos
