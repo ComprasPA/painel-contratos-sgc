@@ -354,7 +354,7 @@ const COLS = [
   {k:'nr', t:'Nº contrato'}, {k:'fornecedor', t:'Fornecedor', wrap:true}, {k:'servico', t:'Tipo de serviço'},
   {k:'responsavel', t:'Responsável'}, {k:'fim', t:'Fim'}, {k:'dias', t:'Dias p/ fim', n:true},
   {k:'sit', t:'Situação'}, {k:'valor_atual', t:'Valor atual', n:true}, {k:'saldo', t:'Saldo', n:true},
-  {k:'exec', t:'% executado', n:true}, {k:'regime', t:'Regime'}
+  {k:'exec', t:'% executado', n:true}, {k:'regime', t:'Regime'}, {k:'fase', t:'Fase'}
 ];
 const st = {q:'', resp:'', serv:'', sit:'', reg:'', sort:'fim', dir:1};
 
@@ -406,7 +406,7 @@ function tabela(){
       <td class="n">${brl(c.valor_atual)}</td>
       <td class="n">${brl(c.saldo)}</td>
       <td class="n"><span class="mini"><i style="width:${(c.exec*100).toFixed(0)}%"></i></span>${pct(c.exec)}</td>
-      <td>${esc(c.regime || '—')}</td></tr>`).join('') || `<tr><td colspan="11" class="muted">Nenhum contrato com esses filtros.</td></tr>`;
+      <td>${esc(c.regime || '—')}</td><td>${esc(c.fase || '—')}</td></tr>`).join('') || `<tr><td colspan="12" class="muted">Nenhum contrato com esses filtros.</td></tr>`;
 }
 
 // Copia a tabela filtrada (TSV, cola direto no Excel). Downloads não funcionam no visualizador do artifact.

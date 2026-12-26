@@ -18,9 +18,10 @@ SHEET_ID_PADRAO = "1pCcstziOdMJ11-DNv2rUXAQIQfqs-oHQlG7bZW_Ao-U"
 ABA = "Página1"
 COLUNAS = ["Nr. Contrato", "Esp. Contr", "Descrição", "CNPJ", "Regime Tributário", "Data Início",
            "Data Final", "Vigência", "Revisão", "Vl. Inicial", "Valor Atual", "Saldo", "Valor Aditv",
-           "Data Revisão", "Tipo de Serviço", "Responsável"]
+           "Data Revisão", "Tipo de Serviço", "Responsável", "Fase"]
 CHAVES = ["nr", "especie", "fornecedor", "cnpj", "regime", "inicio", "fim", "vigencia_meses", "revisao",
-          "vl_inicial", "valor_atual", "saldo", "aditivos", "data_revisao", "servico", "responsavel"]
+          "vl_inicial", "valor_atual", "saldo", "aditivos", "data_revisao", "servico", "responsavel", "fase"]
+FASES = ["Iniciar contrato", "Gerando contrato", "Para assinatura", "Assinado"]
 
 st.set_page_config(page_title="Painel de Controle de Contratos", layout="wide")
 
@@ -195,6 +196,7 @@ def monta_payload(regs, hoje):
             "vigencia_meses": r["vigencia_meses"], "revisao": r["revisao"], "vl_inicial": r["vl_inicial"],
             "valor_atual": r["valor_atual"], "saldo": r["saldo"], "aditivos": r["aditivos"],
             "data_revisao": iso(r["data_revisao"]), "servico": r["servico"], "responsavel": r["responsavel"],
+            "fase": r.get("fase") or "",
         })
     return {"hoje": hoje.isoformat(), "fonte": "Planilha Google Sheets · aba Página1",
             "contratos": contratos, "qualidade": qualidade(regs)}
@@ -214,18 +216,63 @@ def grava_novo(valores):
     abre_planilha().append_row(valores, value_input_option="USER_ENTERED")
 
 
+def consulta_cnpj(cnpj):
+    """Consulta o CNPJ na BrasilAPI (base pública da Receita Federal)."""
+    import urllib.request
+    dig = re.sub(r"\D", "", cnpj or "")
+    if len(dig) != 14:
+        raise ValueError("Informe um CNPJ com 14 dígitos. CPF não tem consulta na Receita.")
+    req = urllib.request.Request(f"https://brasilapi.com.br/api/cnpj/v1/{dig}",
+                                 headers={"User-Agent": "painel-contratos-sgc"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def formata_fone(ddd_tel):
+    """Só telefone fixo: (XX) XXXX-XXXX. Celular não vem da Receita."""
+    dig = re.sub(r"\D", "", ddd_tel or "")
+    if len(dig) == 10:
+        return f"({dig[:2]}) {dig[2:6]}-{dig[6:]}"
+    return ""
+
+
+def bloco_consulta_cnpj():
+    st.markdown("**1. Informe o CNPJ e busque os dados do fornecedor**")
+    c1, c2 = st.columns([3, 1])
+    c1.text_input("CNPJ", key="cnpj_busca", placeholder="00.000.000/0000-00")
+    if c2.button("Buscar na Receita", use_container_width=True):
+        try:
+            d = consulta_cnpj(st.session_state.get("cnpj_busca", ""))
+        except Exception as e:  # noqa: BLE001
+            st.error(f"Não consegui consultar o CNPJ: {e}")
+        else:
+            st.session_state["cnpj_form"] = st.session_state.get("cnpj_busca", "")
+            st.session_state["fornecedor"] = d.get("razao_social") or ""
+            st.session_state["regime"] = "SIMPLES NACIONAL" if d.get("opcao_pelo_simples") else ""
+            fone = formata_fone(d.get("ddd_telefone_1"))
+            st.session_state["consulta_info"] = (
+                f"{d.get('razao_social') or '—'} · {d.get('municipio') or '—'}/{d.get('uf') or '—'} · "
+                f"situação: {d.get('descricao_situacao_cadastral') or '—'}"
+                + (f" · telefone fixo: {fone}" if fone else "")
+            )
+    if st.session_state.get("consulta_info"):
+        st.caption("Dados da Receita: " + st.session_state["consulta_info"])
+    st.markdown("**2. Confira os dados e complete o contrato**")
+
+
 def form_cadastro(modo_planilha):
     st.subheader("Cadastrar novo contrato")
     if not modo_planilha:
         st.warning("Cadastro desabilitado: sem credenciais da planilha.")
+    bloco_consulta_cnpj()
     with st.form("novo_contrato", clear_on_submit=True):
         a, b = st.columns(2)
         nr = a.text_input("Nº do contrato *")
         especie = b.text_input("Espécie", value="Compra")
-        fornecedor = st.text_input("Fornecedor *")
-        cnpj = a.text_input("CNPJ / CPF")
+        fornecedor = st.text_input("Fornecedor *", key="fornecedor")
+        cnpj = a.text_input("CNPJ / CPF", key="cnpj_form")
         regime = b.selectbox("Regime tributário", ["", "SIMPLES NACIONAL", "LUCRO PRESUMIDO", "LUCRO REAL",
-                                                   "NÃO optante pelo Simples Nacional", "CPF"])
+                                                   "NÃO optante pelo Simples Nacional", "CPF"], key="regime")
         servico = a.text_input("Tipo de serviço *")
         responsavel = b.text_input("Responsável *")
         inicio = a.date_input("Data de início *", value=date.today(), format="DD/MM/YYYY")
@@ -236,6 +283,7 @@ def form_cadastro(modo_planilha):
         aditivos = b.number_input("Valor aditivo (0 = atual − inicial)", step=0.01, format="%.2f")
         revisao = a.text_input("Revisão")
         data_rev = b.date_input("Data da revisão", value=None, format="DD/MM/YYYY")
+        fase = st.selectbox("Fase", FASES, index=0)
         enviado = st.form_submit_button("Salvar contrato", disabled=not modo_planilha)
 
     if enviado:
@@ -254,7 +302,7 @@ def form_cadastro(modo_planilha):
         meses = max(0, round((fim - inicio).days / 30.44))
         linha = [nr, especie, fornecedor, cnpj, regime, inicio.isoformat(), fim.isoformat(), meses,
                  revisao, vl_ini, va, saldo, aditivos,
-                 data_rev.isoformat() if data_rev else "", servico, responsavel]
+                 data_rev.isoformat() if data_rev else "", servico, responsavel, fase]
         try:
             grava_novo(linha)
             st.cache_data.clear()
@@ -264,16 +312,17 @@ def form_cadastro(modo_planilha):
 
 
 # ---------------------------------------------------------------- manutenção de saldos
-COL_VALOR_ATUAL, COL_SALDO, COL_ADITIVOS = "K", "L", "M"  # colunas da planilha (Valor Atual, Saldo, Valor Aditv)
+COL_VALOR_ATUAL, COL_SALDO, COL_ADITIVOS, COL_FASE = "K", "L", "M", "Q"  # Valor Atual, Saldo, Valor Aditv, Fase
 
 
 def grava_saldos(alteracoes):
     """alteracoes: lista de dicts com _linha, valor_atual, saldo, aditivos."""
     ws = abre_planilha()
-    dados = [{
-        "range": f"{COL_VALOR_ATUAL}{a['_linha']}:{COL_ADITIVOS}{a['_linha']}",
-        "values": [[a["valor_atual"], a["saldo"], a["aditivos"]]],
-    } for a in alteracoes]
+    dados = []
+    for a in alteracoes:
+        dados.append({"range": f"{COL_VALOR_ATUAL}{a['_linha']}:{COL_ADITIVOS}{a['_linha']}",
+                      "values": [[a["valor_atual"], a["saldo"], a["aditivos"]]]})
+        dados.append({"range": f"{COL_FASE}{a['_linha']}", "values": [[a["fase"]]]})
     ws.batch_update(dados, value_input_option="USER_ENTERED")
 
 
@@ -289,11 +338,12 @@ def aba_saldos(base, modo_planilha):
         st.info("A planilha não tem contratos.")
         return
 
-    colunas = ["_linha", "nr", "fornecedor", "servico", "responsavel", "valor_atual", "saldo", "aditivos"]
+    colunas = ["_linha", "nr", "fornecedor", "servico", "responsavel", "valor_atual", "saldo", "aditivos", "fase"]
     df = pd.DataFrame([{c: r.get(c) for c in colunas} for r in base])
     df = df.rename(columns={"_linha": "Linha", "nr": "Nº contrato", "fornecedor": "Fornecedor",
                             "servico": "Tipo de serviço", "responsavel": "Responsável",
-                            "valor_atual": "Valor atual", "saldo": "Saldo", "aditivos": "Valor aditivo"})
+                            "valor_atual": "Valor atual", "saldo": "Saldo", "aditivos": "Valor aditivo",
+                            "fase": "Fase"})
     editado = st.data_editor(
         df,
         key="editor_saldos",
@@ -304,6 +354,7 @@ def aba_saldos(base, modo_planilha):
             "Valor atual": st.column_config.NumberColumn(format="R$ %.2f", min_value=0.0, step=0.01),
             "Saldo": st.column_config.NumberColumn(format="R$ %.2f", min_value=0.0, step=0.01),
             "Valor aditivo": st.column_config.NumberColumn(format="R$ %.2f", step=0.01),
+            "Fase": st.column_config.SelectboxColumn(options=FASES),
         },
     )
 
@@ -313,12 +364,14 @@ def aba_saldos(base, modo_planilha):
     mudancas, erros = [], []
     for (_, orig), (_, novo) in zip(df.iterrows(), editado.iterrows()):
         campos = [("Valor atual", "valor_atual"), ("Saldo", "saldo"), ("Valor aditivo", "aditivos")]
-        if any(num(orig[c]) != num(novo[c]) for c, _ in campos):
+        fase_mudou = str(orig["Fase"] or "") != str(novo["Fase"] or "")
+        if fase_mudou or any(num(orig[c]) != num(novo[c]) for c, _ in campos):
             va, sd = num(novo["Valor atual"]), num(novo["Saldo"])
             if sd > va + 0.005:
                 erros.append(f"Contrato {novo['Nº contrato']}: saldo maior que o valor atual.")
             mudancas.append({"_linha": int(novo["Linha"]), "valor_atual": va, "saldo": sd,
-                             "aditivos": num(novo["Valor aditivo"]), "nr": novo["Nº contrato"]})
+                             "aditivos": num(novo["Valor aditivo"]), "fase": str(novo["Fase"] or ""),
+                             "nr": novo["Nº contrato"]})
 
     st.write(f"{len(mudancas)} linha(s) alterada(s).")
     for e in erros:
