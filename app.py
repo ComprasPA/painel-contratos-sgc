@@ -13,14 +13,14 @@ from pathlib import Path
 import streamlit as st
 import streamlit.components.v1 as components
 
+from auditoria import (CABECALHO, ConflitoPlanilha, agora_manaus, campos_alterados, confere_lidos, extrai_lidos,
+                       faixas_leitura, formata_valor, garante_aba_auditoria, grava_linhas_auditoria,
+                       linha_do_append, linhas_cadastro, monta_gravacao_saldos, to_date, valor_da_tela)
+from dados_planilha import COLUNAS, registros_da_planilha
+
 HERE = Path(__file__).parent
 SHEET_ID_PADRAO = "1pCcstziOdMJ11-DNv2rUXAQIQfqs-oHQlG7bZW_Ao-U"
 ABA = "Página1"
-COLUNAS = ["Nr. Contrato", "Esp. Contr", "Descrição", "CNPJ", "Regime Tributário", "Data Início",
-           "Data Final", "Vigência", "Revisão", "Vl. Inicial", "Valor Atual", "Saldo", "Valor Aditv",
-           "Data Revisão", "Tipo de Serviço", "Responsável", "Fase"]
-CHAVES = ["nr", "especie", "fornecedor", "cnpj", "regime", "inicio", "fim", "vigencia_meses", "revisao",
-          "vl_inicial", "valor_atual", "saldo", "aditivos", "data_revisao", "servico", "responsavel", "fase"]
 FASES = ["Iniciar contrato", "Gerando contrato", "Para assinatura", "Assinado"]
 
 st.set_page_config(page_title="Painel de Controle de Contratos", layout="wide")
@@ -45,73 +45,8 @@ st.markdown(
 )
 
 
-# ---------------------------------------------------------------- conversões
-def to_num(v):
-    if v is None or v == "":
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    s = str(v).strip().replace("R$", "").replace(" ", "")
-    if not s or s == "-":
-        return None
-    if "," in s and "." in s:
-        s = s.replace(".", "").replace(",", ".")
-    elif "," in s:
-        s = s.replace(",", ".")
-    try:
-        return float(s)
-    except ValueError:
-        return None
-
-
-def to_date(v):
-    if v is None or v == "":
-        return None
-    if isinstance(v, (int, float)):  # serial do Sheets
-        from datetime import timedelta
-        return date(1899, 12, 30) + timedelta(days=int(v))
-    s = str(v).strip()
-    m = re.match(r"(\d{4})-(\d{2})-(\d{2})", s)
-    if m:
-        return date(int(m[1]), int(m[2]), int(m[3]))
-    m = re.match(r"(\d{2})/(\d{2})/(\d{4})", s)
-    if m:
-        return date(int(m[3]), int(m[2]), int(m[1]))
-    return None
-
-
-def registros_da_planilha(linhas):
-    if not linhas:
-        return []
-    cab = [str(h).strip() for h in linhas[0]]
-    pos = {h: i for i, h in enumerate(cab)}
-    out = []
-    for n, row in enumerate(linhas[1:], start=2):  # linha 1 é o cabeçalho
-        if not row or not str(row[0]).strip():
-            continue
-
-        def cel(nome):
-            i = pos.get(nome)
-            return row[i] if i is not None and i < len(row) else ""
-
-        d = {}
-        for chave, nome in zip(CHAVES, COLUNAS):
-            v = cel(nome)
-            if chave in ("inicio", "fim", "data_revisao"):
-                d[chave] = to_date(v)
-            elif chave in ("vl_inicial", "valor_atual", "saldo", "aditivos"):
-                d[chave] = to_num(v)
-            elif chave == "vigencia_meses":
-                n = to_num(v)
-                d[chave] = int(n) if n is not None else None
-            else:
-                d[chave] = str(v).strip()
-        d["_linha"] = n
-        out.append(d)
-    return out
-
-
 # ---------------------------------------------------------------- fontes
+# registros_da_planilha (leitura da Página1) está em dados_planilha.py, testável sem Streamlit.
 def tem_credenciais():
     try:
         return "gcp_service_account" in st.secrets
@@ -127,7 +62,8 @@ def sheet_id():
 
 
 @st.cache_resource(show_spinner=False)
-def abre_planilha():
+def abre_spreadsheet():
+    """Objeto da planilha inteira (usado também para a aba Auditoria)."""
     import gspread
     from google.oauth2.service_account import Credentials
 
@@ -135,7 +71,13 @@ def abre_planilha():
         dict(st.secrets["gcp_service_account"]),
         scopes=["https://www.googleapis.com/auth/spreadsheets"],
     )
-    return gspread.authorize(cred).open_by_key(sheet_id()).worksheet(ABA)
+    return gspread.authorize(cred).open_by_key(sheet_id())
+
+
+@st.cache_resource(show_spinner=False)
+def abre_planilha():
+    """Aba Página1 (comportamento de antes, preservado)."""
+    return abre_spreadsheet().worksheet(ABA)
 
 
 @st.cache_data(ttl=300, show_spinner="Lendo a planilha…")
@@ -213,7 +155,61 @@ def html_painel(payload):
 
 # ---------------------------------------------------------------- cadastro (grava na planilha)
 def grava_novo(valores):
-    abre_planilha().append_row(valores, value_input_option="USER_ENTERED")
+    """Acrescenta a linha do contrato. Retorna a resposta do append (updates.updatedRange tem a linha gravada)."""
+    return abre_planilha().append_row(valores, value_input_option="USER_ENTERED")
+
+
+@st.cache_resource(show_spinner=False)
+def aba_auditoria():
+    """Aba Auditoria, criada e com cabeçalho conferidos uma vez por processo."""
+    return garante_aba_auditoria(abre_spreadsheet())
+
+
+def grava_auditoria(linhas):
+    """Grava as linhas de auditoria de uma ação em uma única chamada. Chamar só depois da gravação dos dados."""
+    grava_linhas_auditoria(aba_auditoria(), linhas)
+
+
+def tenta_auditoria(linhas):
+    """Tenta a auditoria uma vez, sem nova tentativa automática (um retry poderia duplicar linhas).
+
+    Retorna True se gravou ou se não havia nada a gravar; False se falhou.
+    """
+    if not linhas:
+        return True
+    try:
+        grava_auditoria(linhas)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+FALHA_COLUNAS = ["Nº contrato", "Linha da planilha", "Campo", "Valor anterior", "Valor novo"]
+
+
+def resumo_falha(linhas):
+    """Só as colunas que o usuário precisa para anotar à mão as linhas que não foram auditadas."""
+    idx = [CABECALHO.index(c) for c in FALHA_COLUNAS]
+    return [[linha[i] for i in idx] for linha in linhas]
+
+
+MSG_FALHA_AUDITORIA = "A alteração foi gravada na planilha, mas não foi registrada na aba Auditoria."
+
+
+def mostra_falha_auditoria(origem):
+    """Aviso de auditoria que falhou. Só aparece na aba onde a falha aconteceu (origem: 'cadastro' ou 'saldos').
+
+    Fica na tela até o próximo salvamento (sobrevive ao st.rerun). O Streamlit executa o conteúdo de todas
+    as abas a cada rerun, então sem o filtro por origem o mesmo aviso apareceria nas duas abas.
+    """
+    falha = st.session_state.get("auditoria_falha")
+    if not falha or falha.get("origem") != origem:
+        return
+    import pandas as pd
+
+    st.error(falha["titulo"])
+    st.caption("Registre à mão as linhas abaixo. Não tente salvar de novo esses contratos sem conferir a planilha.")
+    st.dataframe(pd.DataFrame(falha["linhas"], columns=FALHA_COLUNAS), hide_index=True)
 
 
 def consulta_cnpj(cnpj):
@@ -269,6 +265,7 @@ def form_cadastro(modo_planilha):
     st.subheader("Cadastrar novo contrato")
     if not modo_planilha:
         st.warning("Cadastro desabilitado: sem credenciais da planilha.")
+    mostra_falha_auditoria("cadastro")
     if st.session_state.pop("msg_cadastro", None):
         st.success(st.session_state.pop("msg_cadastro_txt", "Contrato gravado na planilha."))
     if st.session_state.pop("limpar_cadastro", False):
@@ -320,32 +317,56 @@ def form_cadastro(modo_planilha):
         linha = [nr, especie, fornecedor, cnpj, regime, inicio.isoformat(), fim.isoformat(), meses,
                  revisao, vl_ini, va, saldo, aditivos,
                  data_rev.isoformat() if data_rev else "", servico, responsavel, fase]
+        st.session_state["auditoria_falha"] = None
         try:
-            grava_novo(linha)
+            resposta = grava_novo(linha)
         except Exception as e:  # noqa: BLE001
             st.error(f"Não consegui gravar na planilha: {e}")
             return
         st.cache_data.clear()
-        st.session_state["msg_cadastro"] = True
-        st.session_state["msg_cadastro_txt"] = f"Contrato {nr} gravado na planilha."
+        # Auditoria só depois da gravação do contrato. Montagem e gravação da auditoria ficam no mesmo try:
+        # qualquer falha dela cai no aviso de auditoria, sem estourar a tela. Se o número da linha não vier,
+        # a auditoria não é gravada.
+        exibe = []
+        try:
+            linha_gravada = linha_do_append(resposta)
+            exibe = linhas_cadastro(nr, linha_gravada if linha_gravada is not None else "não identificada",
+                                    COLUNAS, linha, agora_manaus())
+            auditou = linha_gravada is not None and tenta_auditoria(exibe)
+        except Exception:  # noqa: BLE001
+            auditou = False
+        if auditou:
+            st.session_state["msg_cadastro"] = True
+            st.session_state["msg_cadastro_txt"] = f"Contrato {nr} gravado na planilha."
+        else:
+            st.session_state["auditoria_falha"] = {
+                "origem": "cadastro",
+                "titulo": MSG_FALHA_AUDITORIA,
+                "linhas": resumo_falha(exibe),
+            }
+        # Formulário limpo nos dois caminhos: o contrato já está na planilha.
         st.session_state["limpar_cadastro"] = True
         st.session_state.pop("consulta_info", None)
         st.rerun()
 
 
 # ---------------------------------------------------------------- manutenção de saldos
-COL_VALOR_ATUAL, COL_SALDO, COL_ADITIVOS, COL_FASE = "K", "L", "M", "Q"  # Valor Atual, Saldo, Valor Aditv, Fase
-
-
 def grava_saldos(alteracoes):
-    """alteracoes: lista de dicts com _linha, valor_atual, saldo, aditivos."""
+    """alteracoes: lista de dicts com linha, nr, visto (valores que a tela mostrava) e novo.
+
+    Relê da planilha as linhas afetadas antes de gravar. Se Nº contrato ou algum valor não bater,
+    levanta ConflitoPlanilha e não grava nada. Grava só as células que mudaram (vazio grava vazio, nunca 0).
+    Retorna as linhas de auditoria, uma por célula gravada (não grava a auditoria).
+    """
+    if not alteracoes:
+        return []
     ws = abre_planilha()
-    dados = []
-    for a in alteracoes:
-        dados.append({"range": f"{COL_VALOR_ATUAL}{a['_linha']}:{COL_ADITIVOS}{a['_linha']}",
-                      "values": [[a["valor_atual"], a["saldo"], a["aditivos"]]]})
-        dados.append({"range": f"{COL_FASE}{a['_linha']}", "values": [[a["fase"]]]})
-    ws.batch_update(dados, value_input_option="USER_ENTERED")
+    lidos = extrai_lidos(ws.batch_get(faixas_leitura(alteracoes), value_render_option="UNFORMATTED_VALUE"))
+    confere_lidos(alteracoes, lidos)
+    dados, linhas = monta_gravacao_saldos(alteracoes, lidos, agora_manaus())
+    if dados:
+        ws.batch_update(dados, value_input_option="USER_ENTERED")
+    return linhas
 
 
 def aba_saldos(base, modo_planilha):
@@ -353,6 +374,9 @@ def aba_saldos(base, modo_planilha):
 
     st.subheader("Manutenção de saldos")
     st.caption("Edite Valor atual, Saldo e Valor aditivo. Ao salvar, só as linhas alteradas são gravadas na planilha.")
+    mostra_falha_auditoria("saldos")
+    if st.session_state.pop("msg_saldos", None):
+        st.success(st.session_state.pop("msg_saldos_txt", "Alterações gravadas na planilha."))
     if not modo_planilha:
         st.warning("Edição desabilitada: sem credenciais da planilha.")
         return
@@ -366,9 +390,11 @@ def aba_saldos(base, modo_planilha):
                             "servico": "Tipo de serviço", "responsavel": "Responsável",
                             "valor_atual": "Valor atual", "saldo": "Saldo", "aditivos": "Valor aditivo",
                             "fase": "Fase"})
+    # Chave com versão: depois de salvar, o editor volta limpo em vez de reaplicar edições antigas.
+    versao = st.session_state.get("versao_editor", 0)
     editado = st.data_editor(
         df,
-        key="editor_saldos",
+        key=f"editor_saldos_{versao}",
         hide_index=True,
         use_container_width=True,
         disabled=["Linha", "Nº contrato", "Fornecedor", "Tipo de serviço", "Responsável"],
@@ -380,31 +406,50 @@ def aba_saldos(base, modo_planilha):
         },
     )
 
-    def num(v):
-        return 0.0 if pd.isna(v) else float(v)
+    def texto(v):
+        v = valor_da_tela(v)
+        return "" if v is None else str(v)
 
     mudancas, erros = [], []
     for (_, orig), (_, novo) in zip(df.iterrows(), editado.iterrows()):
-        campos = [("Valor atual", "valor_atual"), ("Saldo", "saldo"), ("Valor aditivo", "aditivos")]
-        fase_mudou = str(orig["Fase"] or "") != str(novo["Fase"] or "")
-        if fase_mudou or any(num(orig[c]) != num(novo[c]) for c, _ in campos):
-            va, sd = num(novo["Valor atual"]), num(novo["Saldo"])
+        # Vazio continua vazio (None): a tela não transforma célula vazia em zero.
+        visto = {"Valor Atual": valor_da_tela(orig["Valor atual"]), "Saldo": valor_da_tela(orig["Saldo"]),
+                 "Valor Aditv": valor_da_tela(orig["Valor aditivo"]), "Fase": texto(orig["Fase"])}
+        tela = {"Valor Atual": valor_da_tela(novo["Valor atual"]), "Saldo": valor_da_tela(novo["Saldo"]),
+                "Valor Aditv": valor_da_tela(novo["Valor aditivo"]), "Fase": texto(novo["Fase"])}
+        if campos_alterados(visto, tela):
+            va, sd = tela["Valor Atual"] or 0.0, tela["Saldo"] or 0.0
             if sd > va + 0.005:
                 erros.append(f"Contrato {novo['Nº contrato']}: saldo maior que o valor atual.")
-            mudancas.append({"_linha": int(novo["Linha"]), "valor_atual": va, "saldo": sd,
-                             "aditivos": num(novo["Valor aditivo"]), "fase": str(novo["Fase"] or ""),
-                             "nr": novo["Nº contrato"]})
+            mudancas.append({"linha": int(novo["Linha"]), "nr": str(novo["Nº contrato"]),
+                             "visto": visto, "novo": tela})
 
     st.write(f"{len(mudancas)} linha(s) alterada(s).")
     for e in erros:
         st.error(e)
     if st.button("Salvar alterações na planilha", type="primary", disabled=not mudancas or bool(erros)):
+        st.session_state["auditoria_falha"] = None
         try:
-            grava_saldos(mudancas)
-            st.cache_data.clear()
-            st.success(f"{len(mudancas)} linha(s) gravada(s) na planilha. Atualize a página para ver o painel.")
+            linhas_aud = grava_saldos(mudancas)
+        except ConflitoPlanilha as e:  # nada foi gravado
+            st.error(str(e))
+            return
         except Exception as e:  # noqa: BLE001
             st.error(f"Não consegui gravar na planilha: {e}")
+            return
+        st.cache_data.clear()
+        # Dados gravados: a auditoria é tentada depois, em separado. Falha não desfaz nada.
+        if not tenta_auditoria(linhas_aud):
+            st.session_state["auditoria_falha"] = {
+                "origem": "saldos",
+                "titulo": MSG_FALHA_AUDITORIA,
+                "linhas": resumo_falha(linhas_aud),
+            }
+        st.session_state["msg_saldos"] = True
+        st.session_state["msg_saldos_txt"] = f"{len(mudancas)} linha(s) gravada(s) na planilha."
+        # Rerun: a próxima alteração é comparada com o valor já gravado, não com o antigo.
+        st.session_state["versao_editor"] = versao + 1
+        st.rerun()
 
 
 # ---------------------------------------------------------------- página
